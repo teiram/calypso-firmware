@@ -11,6 +11,11 @@ set(CMAKE_BUILD_TYPE RELEASE)
 
 set(FVERSION "0.26")
 
+# XIP flash at sys_clk / 4 (62.5 MHz at 250 MHz). At / 2 (125 MHz) PSRAM traffic
+# on the powerpack makes instruction fetches fail (HardFault, OSD dead) after a
+# while. Must come before the SDK import so boot stage 2 is built with it.
+add_compile_definitions(PICO_FLASH_SPI_CLKDIV=4)
+
 include(pico_sdk_import.cmake)
 include(pico_extras_import.cmake)
 
