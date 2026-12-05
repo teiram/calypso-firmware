@@ -2,6 +2,7 @@
 #include "pico/stdlib.h"
 #include "pico/multicore.h"
 #include "hardware/clocks.h"
+#include "hardware/vreg.h"
 #include "Configuration.h"
 #include "SPIDevice.h"
 #include "JTAG.h"
@@ -100,6 +101,9 @@ int main() {
     // 64-voice block cannot be rendered inside its 2.7 ms budget. This must come
     // before stdio_init_all() and every other peripheral init, because clk_sys
     // (and clk_peri) divide the UART, SPI and PIO rates.
+    // The core voltage goes up first: 1.10 V (default) is marginal at 250 MHz.
+    vreg_set_voltage(VREG_VOLTAGE_1_15);
+    sleep_ms(10);
     set_sys_clock_khz(250000, false);
 
     stdio_init_all();

@@ -21,6 +21,7 @@ target_link_libraries(${PROGRAM_NAME} PRIVATE
     pico_stdio_uart
     hardware_pio
     hardware_spi
+    hardware_vreg
     pico_multicore
     tape
     midi

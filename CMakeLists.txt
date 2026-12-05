@@ -9,7 +9,7 @@ set(CMAKE_BUILD_TYPE RELEASE)
 
 #set(LOG 3)
 
-set(FVERSION "0.25")
+set(FVERSION "0.26")
 
 include(pico_sdk_import.cmake)
 include(pico_extras_import.cmake)
