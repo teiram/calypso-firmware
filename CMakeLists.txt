@@ -16,6 +16,11 @@ set(FVERSION "0.26")
 # while. Must come before the SDK import so boot stage 2 is built with it.
 add_compile_definitions(PICO_FLASH_SPI_CLKDIV=4)
 
+# The code has to know the flash size too, the firmware update writes above 8 MB. The
+# variable below only reaches the compiler when the project is configured twice, so
+# without this the firmware of a clean build directory cannot update itself.
+add_compile_definitions(PICO_FLASH_SIZE_BYTES=16777216)
+
 include(pico_sdk_import.cmake)
 include(pico_extras_import.cmake)
 
