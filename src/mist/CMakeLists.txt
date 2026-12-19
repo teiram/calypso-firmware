@@ -52,6 +52,8 @@ add_library(mist STATIC
 	${MIST_FW_PATH}/tos.c
 	${MIST_FW_PATH}/user_io.c
 	${MIST_FW_PATH}/serial_sink.c
+	${MIST_FW_PATH}/cbmdos.c
+	${MIST_FW_PATH}/iec.c
 	${MIST_FW_PATH}/utils.c
 	${MIST_FW_PATH}/xmodem.c
 	${MIST_FW_PATH}/zx_col.c
@@ -78,6 +80,7 @@ target_compile_options(mist PRIVATE
   "-DVDATE=\"${TODAY}\""
   "-DVFIRM=\"${FVERSION}\""
   "-DMIST"
+  "-DHAVE_IEC"
   "-DMIST_ROOT=\"/\""
   "-DCOREEXT=\"RBF\""
   "-DCOREEXTOTHER=\"NP1\""
