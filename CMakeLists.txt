@@ -9,7 +9,7 @@ set(CMAKE_BUILD_TYPE RELEASE)
 
 #set(LOG 3)
 
-set(FVERSION "0.28")
+set(FVERSION "0.29")
 
 # XIP flash at sys_clk / 4 (62.5 MHz at 250 MHz). At / 2 (125 MHz) PSRAM traffic
 # on the powerpack makes instruction fetches fail (HardFault, OSD dead) after a
