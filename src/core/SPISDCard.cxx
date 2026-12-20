@@ -264,16 +264,14 @@ bool SPISDCard::writeSector(uint32_t lba, const uint8_t *data) {
     m_spi.send(data, 512);
     m_spi.send(crc, sizeof crc);
 
-    int timeout = 100000;
-    while (timeout--) {
-        uint8_t status = m_spi.byte(0xff);
-        if (status != 0x00) {
-            break;
-        }
-    }
-  
+    // The card keeps the line low while it is busy, the standard allows 250 ms
+    uint32_t start = time_us_32();
+    uint8_t status;
+    while ((status = m_spi.byte(0xff)) != 0xff && time_us_32() - start < WRITE_TIMEOUT_US) tight_loop_contents();
+
     toggleSelect(1);
-    return timeout > 0;
+    if (status != 0xff) printf("SD write of %lu: the card is still busy\n", (unsigned long) lba);
+    return status == 0xff;
 }
 
 bool SPISDCard::readSectorTry(uint32_t lba, uint8_t *data) {
@@ -295,12 +293,15 @@ bool SPISDCard::readSectorTry(uint32_t lba, uint8_t *data) {
         return false;
     }
   
-    int timeout = 50000;
-    while (m_spi.byte(0xff) != 0xfe && timeout--) tight_loop_contents;  
-    if (timeout <= 1) {
+    // A card can take 100 ms, some take more after writing
+    uint32_t start = time_us_32();
+    uint8_t token;
+    while ((token = m_spi.byte(0xff)) != 0xfe && time_us_32() - start < READ_TIMEOUT_US) tight_loop_contents();
+    if (token != 0xfe) {
         toggleSelect(1);
-        SD_DEBUG_LOG(L_ERROR, "Read failed (2)\n");
-        return 1;
+        printf("SD read of %lu failed, token %02X after %lu us\n", (unsigned long) lba, token,
+            (unsigned long) (time_us_32() - start));
+        return false;
     }
 
     if (data == 0) {
@@ -339,11 +340,11 @@ bool SPISDCard::readSector(uint32_t lba, uint8_t *data) {
   
 	gpio_put(m_cs, 0);
     do {
-        uint8_t retries = 10;
-        while (!readSectorTry(lba, data) && retries --) tight_loop_contents();
-        if (retries >= 0) {
-	        gpio_put(m_cs, 1);
-            return true;
+        for (int retries = 0; retries < 10; retries++) {
+            if (readSectorTry(lba, data)) {
+                gpio_put(m_cs, 1);
+                return true;
+            }
         }
         initNoSel();
     } while (resets--);

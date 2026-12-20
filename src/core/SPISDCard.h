@@ -9,6 +9,8 @@ namespace calypso {
     private:
         static constexpr uint8_t DEFAULT_RETRIES = 10;
         static constexpr uint32_t DEFAULT_TIMEOUT = 2000;
+        static constexpr uint32_t READ_TIMEOUT_US = 300000;
+        static constexpr uint32_t WRITE_TIMEOUT_US = 500000;
         SPIDevice& m_spi;
         uint8_t m_cs;
         uint8_t m_directModeGPIO;
