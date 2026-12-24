@@ -82,6 +82,13 @@ void MIDIService::attention() {
         m_player.allNotesOff();
     }
     m_player.synthTask();
+#ifdef MIDI_STATS
+    static uint32_t lastStats = 0;
+    if (now - lastStats >= 5000) {
+        lastStats = now;
+        m_player.showStats();
+    }
+#endif
 }
 
 void MIDIService::accept(uint8_t midiByte) {

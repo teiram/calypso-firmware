@@ -21,6 +21,12 @@ add_compile_definitions(PICO_FLASH_SPI_CLKDIV=4)
 # without this the firmware of a clean build directory cannot update itself.
 add_compile_definitions(PICO_FLASH_SIZE_BYTES=16777216)
 
+# Print the CPU time of the MIDI synth every 5 seconds: cmake -DMIDI_STATS=ON
+option(MIDI_STATS "Print the MIDI synth timing" OFF)
+if (MIDI_STATS)
+    add_compile_definitions(MIDI_STATS)
+endif()
+
 include(pico_sdk_import.cmake)
 include(pico_extras_import.cmake)
 

@@ -29,4 +29,6 @@ void midi_stop(void) {
     if (serviceStarted) {
         midiService.stop();
     }
+    // The next core starts from the General MIDI defaults, not with the instruments of this one
+    midiService.resetChannels();
 }

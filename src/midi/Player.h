@@ -7,8 +7,8 @@
 // and a Player owns its own audio rendering (synthTask pulls a buffer from the
 // AudioTarget, fills it and gives it back).
 //
-// WaveTablePlayer is the engine the firmware runs. SquareWavePlayer is kept
-// buildable as the alternative engine; selecting between them is a matter of
+// SampleBankPlayer is the engine the firmware runs. WaveTablePlayer and
+// SquareWavePlayer are kept buildable as alternatives; selecting between them is a matter of
 // constructing the wanted one and handing it to MIDIService (there is no
 // runtime selector yet).
 class Player {
@@ -50,6 +50,14 @@ public:
     virtual void setPitchBendRange(__attribute__((__unused__)) uint8_t channel,
         __attribute__((__unused__)) uint8_t semitones,
         __attribute__((__unused__)) uint8_t cents) {};
+    // RPN 1 and 2, the fine and coarse tuning of the channel, added together.
+    virtual void setTuning(__attribute__((__unused__)) uint8_t channel,
+        __attribute__((__unused__)) int16_t cents) {};
+    // The controllers without a method of their own. Returns false when the engine
+    // does not handle it, and then the parser falls back to its own handling.
+    virtual bool controlChange(__attribute__((__unused__)) uint8_t channel,
+        __attribute__((__unused__)) uint8_t controller,
+        __attribute__((__unused__)) uint8_t value) { return false; };
     virtual void synthTask() = 0;
 
     virtual void showStats() = 0;

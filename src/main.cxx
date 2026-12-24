@@ -15,7 +15,7 @@
 #include "mist/MistService.h"
 #include "USBService.h"
 #include "midi/I2SAudioTarget.h"
-#include "midi/WaveTablePlayer.h"
+#include "midi/SampleBankPlayer.h"
 #include "midi/MIDIService.h"
 #include "midi/MidiPlayerService.h"
 #include "Util.h"
@@ -66,12 +66,11 @@ MistService mistService(Configuration::GPIO_MIST_USERIO, Configuration::GPIO_MIS
 I2SAudioTarget i2sAudioTarget(Configuration::MIDI_SAMPLE_FREQ, 
     Configuration::GPIO_I2S_BASE, Configuration::GPIO_I2S_DATA, 0);
 
-// The synth engine. WaveTablePlayer is the default; SquareWavePlayer is kept
-// buildable as the alternative and is selected here if it is ever wanted. It is
-// static storage on purpose: the player owns tens of kilobytes of generator and
-// reverb state that cannot live on the small main stack.
-static WaveTablePlayer wavePlayer(i2sAudioTarget);
-MIDIService midiService(i2sAudioTarget, wavePlayer);
+// The synth engine. It is static storage on purpose: the player owns tens of kilobytes of
+// voice and reverb state that cannot live on the small main stack. WaveTablePlayer and
+// SquareWavePlayer are kept as alternatives.
+static SampleBankPlayer midiPlayer(i2sAudioTarget);
+MIDIService midiService(i2sAudioTarget, midiPlayer);
 MidiPlayerService midiPlayerService(midiService);
 
 PulseRenderer::Transition tapeTransitionBuffer[TapeService::TAPE_TRANSITION_BUFFER_SIZE];
@@ -124,6 +123,10 @@ int main() {
     multicore_reset_core1();
     sleep_ms(100);
     multicore_launch_core1(&device_init);
+#endif
+#ifdef MIDI_STATS
+    midiPlayer.init();
+    midiPlayer.benchmark();
 #endif
     printf("Initializing services...\n");
     for (int i = 0; i < Service::serviceCount; i++) {

@@ -12,6 +12,8 @@ void MidiStreamParser::resetChannelState() {
         m_nrpnSelected[i] = false;
         m_dataEntryMsb[i] = 2; // the GM default bend sensitivity is +/-2 semitones
         m_dataEntryLsb[i] = 0;
+        m_fineTuning[i] = 0x2000;
+        m_coarseTuning[i] = 64;
     }
 }
 
@@ -19,11 +21,35 @@ void MidiStreamParser::reset() {
     m_status = STATUS_NONE;
     m_dataCount = 0;
     m_expected = 0;
+    m_inSysex = false;
+}
+
+// GM System On (1 and 2), GS Reset and XG System On, whatever the device number.
+bool MidiStreamParser::isResetSysex() const {
+    const uint8_t *d = m_sysex;
+    switch (m_sysexCount) {
+        case 4:
+            return d[0] == 0x7e && d[2] == 0x09 && (d[3] == 0x01 || d[3] == 0x03);
+        case 9:
+            return d[0] == 0x41 && d[2] == 0x42 && d[3] == 0x12 && d[4] == 0x40 &&
+                d[5] == 0x00 && d[6] == 0x7f && d[7] == 0x00;
+        case 7:
+            return d[0] == 0x43 && (d[1] & 0xf0) == 0x10 && d[2] == 0x4c && d[3] == 0x00 &&
+                d[4] == 0x00 && d[5] == 0x7e && d[6] == 0x00;
+        default:
+            return false;
+    }
 }
 
 void MidiStreamParser::accept(uint8_t midiByte) {
+    if (midiByte == 0xff) {
+        m_player.allSoundOff();
+        resetChannelState();
+        m_player.resetChannelState();
+        return;
+    }
     if (midiByte >= 0xf8) {
-        // Realtime (clock, active sensing, reset). It is legal between any two
+        // Realtime (clock, active sensing). It is legal between any two
         // bytes of a message and belongs to no channel message, so it neither
         // advances nor clears the parser.
         return;
@@ -32,11 +58,21 @@ void MidiStreamParser::accept(uint8_t midiByte) {
         // A status byte starts a new message; any partial one is discarded.
         m_dataCount = 0;
         if (midiByte >= 0xf0) {
-            // System common (sysex, song position, tune request): not supported.
+            const bool resetSysex = midiByte == 0xf7 && m_inSysex && isResetSysex();
+            // System common (sysex, song position, tune request).
             // Dropping running status here is what the spec asks for.
             reset();
+            if (midiByte == 0xf0) {
+                m_inSysex = true;
+                m_sysexCount = 0;
+            } else if (resetSysex) {
+                m_player.allNotesOff();
+                resetChannelState();
+                m_player.resetChannelState();
+            }
             return;
         }
+        m_inSysex = false;
         m_status = midiByte;
         const uint8_t kind = midiByte & 0xf0;
         // Program change (0xCn) and channel pressure (0xDn) carry one data byte.
@@ -44,6 +80,15 @@ void MidiStreamParser::accept(uint8_t midiByte) {
         return;
     }
 
+    if (m_inSysex) {
+        if (m_sysexCount < SYSEX_LENGTH) {
+            m_sysex[m_sysexCount] = midiByte;
+        }
+        if (m_sysexCount < 0xff) {
+            m_sysexCount++;
+        }
+        return;
+    }
     if (m_status == STATUS_NONE) {
         return; // a data byte with no channel message in progress
     }
@@ -100,7 +145,23 @@ void MidiStreamParser::dispatch() {
                     }
                     m_player.setPitchBendRange(channel,
                         m_dataEntryMsb[channel], m_dataEntryLsb[channel]);
+                } else if (!m_nrpnSelected[channel] && m_rpnMsb[channel] == 0 &&
+                           (m_rpnLsb[channel] == 1 || m_rpnLsb[channel] == 2)) {
+                    // Fine tuning: 14 bits, +/-100 cents. Coarse: semitones, MSB only.
+                    if (m_rpnLsb[channel] == 1) {
+                        if (controller == 6) {
+                            m_fineTuning[channel] = value << 7;
+                        } else {
+                            m_fineTuning[channel] = (m_fineTuning[channel] & ~0x7f) | value;
+                        }
+                    } else if (controller == 6) {
+                        m_coarseTuning[channel] = value;
+                    }
+                    m_player.setTuning(channel, (m_coarseTuning[channel] - 64) * 100 +
+                        ((int32_t) m_fineTuning[channel] - 0x2000) * 100 / 0x2000);
                 }
+            } else if (m_player.controlChange(channel, controller, value)) {
+                // handled by the engine
             } else if (controller == 120) {
                 // All Sound Off: immediate silence, no release phase.
                 m_player.allSoundOff();

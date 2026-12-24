@@ -18,6 +18,10 @@
 // (CC6/CC38) on RPN 0 -- the pitch bend sensitivity -- reaches
 // Player::setPitchBendRange(), while data entry meant for an NRPN does not;
 // 0xAn polyphonic aftertouch and 0xDn channel pressure are parsed and dropped.
+//
+// System Reset (0xff) silences the player and restores the defaults of all the channels:
+// Wild Commander sends it when a song starts and when it is stopped. The GM, GS and XG
+// reset sysex messages restore the defaults too; any other sysex is dropped.
 class MidiStreamParser {
 public:
     explicit MidiStreamParser(Player &player);
@@ -29,6 +33,7 @@ public:
 private:
     static constexpr uint8_t STATUS_NONE = 0xff;
     static constexpr uint8_t RPN_NONE = 0x7f;
+    static constexpr uint8_t SYSEX_LENGTH = 9;  // the longest one understood, GS Reset
 
     Player &m_player;
     uint8_t m_status = STATUS_NONE;   // last channel status, for running status
@@ -45,9 +50,17 @@ private:
     // Last data entry halves per channel; the GM default bend range is +/-2.
     uint8_t m_dataEntryMsb[16];
     uint8_t m_dataEntryLsb[16];
+    uint16_t m_fineTuning[16];      // RPN 1, centred at 0x2000
+    uint8_t m_coarseTuning[16];     // RPN 2, centred at 64
+
+    // Sysex being received, without the 0xf0. A longer one only counts its bytes.
+    bool m_inSysex = false;
+    uint8_t m_sysexCount = 0;
+    uint8_t m_sysex[SYSEX_LENGTH];
 
     void reset();
     void dispatch();
+    bool isResetSysex() const;
 };
 
 #endif /* MIDI_STREAM_PARSER_H */
