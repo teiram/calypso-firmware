@@ -13,6 +13,7 @@ constexpr int32_t SILENCE = 90 * DB;
 constexpr uint32_t FRAMES = SampleBankPlayer::BLOCK_FRAMES;
 constexpr uint32_t RATE = SampleBankPlayer::SAMPLE_RATE;
 constexpr uint32_t MAX_RATIO = 8u << 16;    // three octaves above the recorded rate
+constexpr uint8_t SQUARE_LEAD = 80;
 constexpr int32_t MASTER = 7 * DB;          // headroom of the mix
 constexpr int32_t KNEE = 26000;
 constexpr int32_t CEILING = 32700;
@@ -102,6 +103,8 @@ void SampleBankPlayer::resetChannelState() {
     for (uint8_t i = 0; i < CHANNELS; i++) {
         Channel &ch = m_channels[i];
         ch.program = 0;
+        ch.bankSelect = 0;
+        ch.bank = 0;
         ch.volume = 100;
         ch.pan = 64;
         ch.reverb = 40;
@@ -142,8 +145,8 @@ SampleBankPlayer::Voice *SampleBankPlayer::allocateVoice() {
     return best ? best : &m_voices[0];
 }
 
-void SampleBankPlayer::startVoice(const BankZone &zone, uint8_t channel, uint8_t key,
-                                  uint8_t velocity) {
+SampleBankPlayer::Voice &SampleBankPlayer::startVoice(const BankZone &zone, uint8_t channel,
+                                                      uint8_t key, uint8_t velocity) {
     Voice &voice = *allocateVoice();
     voice.zone = &zone;
     voice.scale = gm_bank + m_bank.scaleOffset + zone.block;
@@ -163,8 +166,10 @@ void SampleBankPlayer::startVoice(const BankZone &zone, uint8_t channel, uint8_t
     voice.stage = zone.delayMs ? DELAY : ATTACK;
     voice.channel = channel;
     voice.key = key;
+    voice.pan = zone.pan;
     voice.started = false;
     voice.sustained = false;
+    return voice;
 }
 
 void SampleBankPlayer::playNote(uint8_t channel, uint8_t pitch, uint8_t velocity) {
@@ -189,7 +194,13 @@ void SampleBankPlayer::playNote(uint8_t channel, uint8_t pitch, uint8_t velocity
                 }
             }
         }
-        startVoice(zone, channel, pitch, velocity);
+        Voice &voice = startVoice(zone, channel, pitch, velocity);
+        if (program == SQUARE_LEAD && m_channels[channel].bank == 1) {
+            // GS variation "Square": one oscillator in the centre instead of two detuned ones
+            voice.pan = 0;
+            voice.attenuation -= 3 * DB;
+            break;
+        }
     }
 }
 
@@ -259,7 +270,9 @@ void SampleBankPlayer::allSoundOff() {
 }
 
 void SampleBankPlayer::changeProgram(uint8_t channel, uint8_t program) {
-    m_channels[channel & 0x0f].program = program & 0x7f;
+    Channel &ch = m_channels[channel & 0x0f];
+    ch.program = program & 0x7f;
+    ch.bank = ch.bankSelect;
 }
 
 void SampleBankPlayer::setVolume(uint8_t channel, uint8_t volume) {
@@ -289,6 +302,9 @@ bool SampleBankPlayer::controlChange(uint8_t channel, uint8_t controller, uint8_
     channel &= 0x0f;
     Channel &ch = m_channels[channel];
     switch (controller) {
+        case 0:
+            ch.bankSelect = value;
+            return true;
         case 1:
             ch.modulation = value;
             return true;
@@ -482,7 +498,7 @@ void SampleBankPlayer::render(Voice &voice) {
         gain = 0x7fff;
     }
     gain = (gain * (attack >> 2)) >> 6;                             // Q22
-    int32_t pan = ch.pan + zone.pan;
+    int32_t pan = ch.pan + voice.pan;
     pan = pan < 0 ? 0 : (pan > 127 ? 127 : pan);
     const int32_t targetL = (gain >> 8) * m_panLut[128 - pan] >> 6;
     const int32_t targetR = (gain >> 8) * m_panLut[pan] >> 6;

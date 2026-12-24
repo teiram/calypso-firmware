@@ -63,6 +63,7 @@ private:
         Stage stage;
         uint8_t channel;
         uint8_t key;
+        int8_t pan;
         bool started;           // gains are valid
         bool sustained;         // key released with the pedal down
     };
@@ -75,6 +76,8 @@ private:
 
     struct Channel {
         uint8_t program;
+        uint8_t bankSelect;     // CC0, used by the next program change
+        uint8_t bank;
         uint8_t volume;
         uint8_t expression;
         uint8_t pan;
@@ -87,7 +90,7 @@ private:
         int32_t pitch;          // bend and tuning, 1/65536 octave
     };
 
-    void startVoice(const BankZone &zone, uint8_t channel, uint8_t key, uint8_t velocity);
+    Voice &startVoice(const BankZone &zone, uint8_t channel, uint8_t key, uint8_t velocity);
     Voice *allocateVoice();
     void releaseVoice(Voice &voice);
     void fadeVoice(Voice &voice);
