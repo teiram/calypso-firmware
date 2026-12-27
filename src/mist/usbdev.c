@@ -8,6 +8,9 @@
 #include "usbdev.h"
 #include "hardware.h"
 #include "mist_cfg.h"
+#include "tos.h"
+#include "cdc_control.h"
+#include "midireceiver.h"
 
 #include "usb.h"
 #include "tusb.h"
@@ -24,7 +27,13 @@ void usb_dev_open(void) {}
 void usb_dev_reconnect(void) {}
 
 uint8_t  usb_cdc_is_configured(void) { return 0; }
-uint16_t usb_cdc_write(const char *pData, uint16_t length) { return 0; }
+// There is no USB device port: the MIDI redirection of the Atari ST goes to the synth,
+// the other ones are dropped
+uint16_t usb_cdc_write(const char *pData, uint16_t length) {
+  if (tos_get_cdc_control_redirect() != CDC_REDIRECT_MIDI) return 0;
+  for (uint16_t i = 0; i < length; i++) midi_byte_processor(pData[i]);
+  return length;
+}
 uint16_t usb_cdc_read(char *pData, uint16_t length) { return 0; }
 
 #define MAX_USB   4

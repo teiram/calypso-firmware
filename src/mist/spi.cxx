@@ -9,7 +9,9 @@ extern calypso::SPIDevice spi;
 #define SPI_SLOW_BAUD   500000
 #define SPI_SDC_BAUD   24000000
 #define SPI_MMC_BAUD   16000000
-static unsigned char spi_speed = SPI_SLOW_CLK_VALUE;
+// SPISDCard leaves the bus at full speed after the card initialization. This has to match, as
+// tos.c restores this value after every ACSI transfer
+static unsigned char spi_speed = SPI_SDC_CLK_VALUE;
 
 void spi_wait4xfer_end() {
     while (spi.isBusy()) tight_loop_contents;
