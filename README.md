@@ -142,7 +142,7 @@ YMODEM. With `sb`, of lrzsz:
 ## What happens during an upload
 
 - The core cannot use the SD card until the upload ends. The tape and MIDI players stop.
-- The screen shows the progress, in the cores with a menu. The errors stay until they are
+- The screen shows the file, the folder and the progress, in the cores with a menu. The errors stay until they are
   closed.
 - A file is replaced only when the new one is complete. An interrupted upload leaves the old
   one as it was.
@@ -158,6 +158,8 @@ One per line, in lowercase. The paths count from the root of the card.
 | Command         | Action | Answer |
 |-----------------|--------|--------|
 | `rx [folder]`   | Receive files with YMODEM. Waits 60 seconds for them | `ready to receive`, and at the end `RX OK files=<n>` or `RX ERROR files=<n> <file>: <reason>` |
+| `ls [folder]`   | List a folder | `LS DIR <name>` and `LS FILE <size> <name>` lines, and at the end `LS OK files=<n> folders=<n>` or `LS ERROR <reason>` |
+| `rm <path>`     | Delete a file, or a folder with all its contents. The user has to say yes on the screen | `RM WAIT`, and later `RM OK files=<n>` or `RM CANCELLED`. Or `RM ERROR <reason>` |
 | `run <file>`    | Start an RBF or ARC file | `RUN OK <file>` or `RUN ERROR <file>: <reason>` |
 | `crc <file>`    | CRC32 and size of a file | `CRC OK <crc> <size>` or `CRC ERROR <reason>` |
 | `reset`         | Restart the board | `RESET OK` |
@@ -169,3 +171,7 @@ One per line, in lowercase. The paths count from the root of the card.
 
 The port has the log of the firmware too, so a script has to look for these answers among
 other lines. `DIALOG CLOSED` does not come if something else takes the screen before.
+
+Another command that uses the screen cancels the question of `rm`. Nothing is deleted if one
+of the files is read-only or mounted by the core, and the current folder, where the running
+core was started, cannot be deleted. A folder with more than a thousand files takes minutes.

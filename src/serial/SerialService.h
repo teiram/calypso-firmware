@@ -5,6 +5,7 @@
 #include "SerialPort.h"
 #include "YmodemReceiver.h"
 #include "UploadFile.h"
+#include "CardTree.h"
 
 namespace calypso {
 
@@ -14,6 +15,8 @@ class MidiPlayerService;
 // Commands through the serial console, a line each:
 //   rx [folder]     receive files with YMODEM
 //   crc <file>      CRC32 and size of a file
+//   ls [folder]     list of files
+//   rm <path>       delete a file or a folder, if the user says yes on the screen
 //   run <file>      start an RBF or ARC file
 //   reset           restart the board
 //   reset core      reset the machine, with the same core and disks
@@ -29,6 +32,8 @@ public:
     void cleanup() override;
     bool needsAttention() override;
     void attention() override;
+    // The user answered the question of rm
+    void answerRemove(bool accepted);
 private:
     static constexpr const char *NAME = "SerialService";
     static constexpr uint32_t LINE_SIZE = 300;
@@ -43,6 +48,10 @@ private:
     void execute(char *line);
     void receive(const char *folder);
     void crc(const char *path);
+    void list(const char *path);
+    void askRemove(const char *path);
+    void cancelRemove();
+    static void idleCallback(void *service);
     void run(const char *path);
     void reset(const char *what);
     void dialog(char *text);
@@ -55,6 +64,8 @@ private:
     TapeService &m_tape;
     MidiPlayerService &m_midiPlayer;
     UploadFile m_upload;
+    CardTree m_tree;
+    char m_removePath[LINE_SIZE + 1];
     bool m_ready;
     uint32_t m_baudrate;
     uint32_t m_lastCommand;

@@ -3,6 +3,7 @@ add_library(serial STATIC
     SerialService.cxx
     YmodemReceiver.cxx
     UploadFile.cxx
+    CardTree.cxx
 )
 
 target_include_directories(serial PRIVATE

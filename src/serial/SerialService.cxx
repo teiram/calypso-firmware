@@ -1,6 +1,7 @@
 #include "SerialService.h"
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include "pico/stdio.h"
 #include "pico/stdio_uart.h"
 #include "pico/time.h"
@@ -18,11 +19,16 @@ extern const char version[];     // starts with $VER:
 
 using namespace calypso;
 
+// For the callbacks of the OSD
+static SerialService *instance;
+
 SerialService::SerialService(SerialPort &port, Service &usb, TapeService &tape, MidiPlayerService &midiPlayer):
     m_port(port),
     m_usb(usb),
     m_tape(tape),
     m_midiPlayer(midiPlayer),
+    m_tree(idleCallback, this),
+    m_removePath{},
     m_ready(false),
     m_baudrate(SerialPort::CONSOLE_BAUDRATE),
     m_lastCommand(0),
@@ -33,6 +39,7 @@ const char *SerialService::name() {
 }
 
 bool SerialService::init() {
+    instance = this;
     m_ready = m_port.init();
     return m_ready;
 }
@@ -40,12 +47,12 @@ bool SerialService::init() {
 void SerialService::cleanup() {}
 
 bool SerialService::needsAttention() {
-    return m_ready && (m_port.available() || osd_status_expired()
+    return m_ready && (m_port.available() || osd_status_abandoned()
         || (m_baudrate != SerialPort::CONSOLE_BAUDRATE && time_us_32() - m_lastCommand > BAUDRATE_IDLE_US));
 }
 
 void SerialService::attention() {
-    if (osd_status_expired()) osd_status_restore();
+    if (osd_status_abandoned()) osd_status_restore();
     if (!m_port.available()) {
         if (m_baudrate == SerialPort::CONSOLE_BAUDRATE || time_us_32() - m_lastCommand <= BAUDRATE_IDLE_US) return;
         // Nobody talks at this speed any more
@@ -78,7 +85,13 @@ void SerialService::execute(char *line) {
     } else {
         argument = line + strlen(line);
     }
+    // These use the screen, and the question of rm disappears
+    for (const char *command : {"rx", "run", "rm", "reset", "dialog"}) {
+        if (!strcmp(line, command)) cancelRemove();
+    }
     if (!strcmp(line, "rx")) receive(argument);
+    else if (!strcmp(line, "ls")) list(absolute(argument));
+    else if (!strcmp(line, "rm")) askRemove(absolute(argument));
     else if (!strcmp(line, "crc")) crc(absolute(argument));
     else if (!strcmp(line, "run")) run(absolute(argument));
     else if (!strcmp(line, "reset")) reset(argument);
@@ -87,7 +100,7 @@ void SerialService::execute(char *line) {
     else if (!strcmp(line, "baud")) setBaudrate(argument);
     else if (!strcmp(line, "echo")) printf("%s\n", argument);
     else {
-        printf("Commands: rx [folder], crc <file>, run <file>, reset [core], version, dialog <text>, baud <rate>, echo <text>\n");
+        printf("Commands: rx [folder], ls [folder], rm <path>, crc <file>, run <file>, reset [core], version, dialog <text>, baud <rate>, echo <text>\n");
         return;
     }
     m_lastCommand = time_us_32();
@@ -112,11 +125,14 @@ void SerialService::receive(const char *folder) {
     while (time_us_32() - start < 500000) idle();
     m_port.flushInput();
     stdio_set_driver_enabled(&stdio_uart, true);
+    if (m_upload.files()) osd_status_card_changed();
     const char *reason = m_upload.error() ? m_upload.error() : receiver.describe(result);
     if (result == YmodemReceiver::OK) {
         char text[32];
         snprintf(text, sizeof(text), "%lu file%s received", (unsigned long) m_upload.files(), m_upload.files() == 1 ? "" : "s");
-        if (m_upload.files()) osd_status_result("Upload", text);
+        char name[OSD_STATUS_WIDTH + 1];
+        osd_status_shorten(name, absolute(m_upload.folder()));
+        if (m_upload.files()) osd_status_result("Upload", text, name);
         printf("RX OK files=%lu\n", (unsigned long) m_upload.files());
         return;
     }
@@ -168,7 +184,7 @@ void SerialService::showError(const char *what, const char *reason) {
     osd_status_dialog("Error", text, nullptr);
 }
 
-static void dialogClosed() {
+static void dialogClosed(int) {
     printf("DIALOG CLOSED\n");
 }
 
@@ -207,6 +223,67 @@ void SerialService::reset(const char *what) {
     while (true);
 }
 
+void SerialService::idleCallback(void *service) {
+    static_cast<SerialService *>(service)->idle();
+}
+
+void SerialService::list(const char *path) {
+    const char *error = CardTree::list(path, idleCallback, this);
+    if (error) printf("LS ERROR %s: %s\n", path, error);
+}
+
+// Only the user can say yes, at the board
+void SerialService::askRemove(const char *path) {
+    char name[OSD_STATUS_WIDTH + 1];
+    char text[120];
+    strcpy(m_removePath, path);
+    const char *error = m_tree.check(m_removePath);
+    if (!error) {
+        osd_status_shorten(name, path);
+        snprintf(text, sizeof(text), "Delete from the SD card?\n\n%s\n%lu file%s, %lu KB", name,
+            (unsigned long) m_tree.files(), m_tree.files() == 1 ? "" : "s",
+            (unsigned long) ((m_tree.bytes() + 1023) / 1024));
+        if (!osd_status_confirm("Delete", text, [](int accepted) { instance->answerRemove(accepted); })) error = "the core has no OSD";
+    }
+    if (error) {
+        printf("RM ERROR %s: %s\n", m_removePath, error);
+        m_removePath[0] = 0;
+    } else {
+        printf("RM WAIT\n");
+    }
+}
+
+void SerialService::cancelRemove() {
+    if (!m_removePath[0]) return;
+    m_removePath[0] = 0;
+    osd_status_close_dialog();
+    printf("RM CANCELLED\n");
+}
+
+// Called by the menu, that waits until the end
+void SerialService::answerRemove(bool accepted) {
+    if (!accepted) {
+        m_removePath[0] = 0;
+        printf("RM CANCELLED\n");
+        return;
+    }
+    if (m_tape.playing()) m_tape.stop();
+    if (m_midiPlayer.playing()) m_midiPlayer.stop();
+    osd_status_message("Delete", "Deleting", "");
+    const char *error = m_tree.remove(m_removePath);
+    osd_status_card_changed();
+    if (error) {
+        showError("Cannot delete:", error);
+        printf("RM ERROR %s: %s\n", m_removePath, error);
+    } else {
+        char text[32];
+        snprintf(text, sizeof(text), "%lu file%s deleted", (unsigned long) m_tree.files(), m_tree.files() == 1 ? "" : "s");
+        osd_status_result("Delete", text, "");
+        printf("RM OK files=%lu\n", (unsigned long) m_tree.files());
+    }
+    m_removePath[0] = 0;
+}
+
 void SerialService::setBaudrate(const char *value) {
     uint32_t baudrate = strtoul(value, nullptr, 10);
     if (baudrate < MIN_BAUDRATE || baudrate > MAX_BAUDRATE) {
@@ -228,6 +305,6 @@ void SerialService::write(const uint8_t *data, size_t len) {
 }
 
 void SerialService::idle() {
-    if (m_upload.active()) osd_status_progress(strrchr(m_upload.path(), '/') + 1, m_upload.received(), m_upload.size());
+    if (m_upload.active()) osd_status_progress(m_upload.path(), m_upload.received(), m_upload.size());
     m_usb.attention();
 }

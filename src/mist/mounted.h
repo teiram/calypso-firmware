@@ -12,6 +12,9 @@ void mounted_sync(void);
 // write of the core land on clusters that belong to another file
 int mounted_file(const char *path);
 
+// False if no file of this size can be one of them, to avoid opening each one
+int mounted_size(unsigned long long size);
+
 #ifdef __cplusplus
 }
 #endif

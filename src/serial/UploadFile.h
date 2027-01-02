@@ -23,8 +23,11 @@ public:
     uint64_t received() const { return m_written + m_used; }
     uint64_t size() const { return m_size; }
     uint32_t files() const { return m_files; }
-    // The last file and what went wrong with it, nullptr if nothing
+    // The last file
     const char *path() const { return m_path; }
+    // Without the slashes around it, empty for the root
+    const char *folder() const { return m_folder; }
+    // What went wrong with it, nullptr if nothing
     const char *error() const { return m_error; }
 
     static uint32_t crc32(uint32_t crc, const uint8_t *data, size_t len);

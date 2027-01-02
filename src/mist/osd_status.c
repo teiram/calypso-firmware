@@ -6,16 +6,19 @@
 #include "mist-firmware/osd.h"
 #include "mist-firmware/user_io.h"
 
-#define WIDTH 28
+#define WIDTH OSD_STATUS_WIDTH
 #define CELLS 24
-#define RESULT_MS 2000
 #define DIALOG_LINES 5     // the rest of the 8 are for the button
+
+// Of the list of files of the menu, that is read again when this is not the lines of the OSD
+extern unsigned char maxDirEntries;
 
 static char shown;          // our window is on the OSD
 static char over_menu;      // and the menu was open
-static unsigned long expires;
+static char abandoned;      // nobody waits for the answer of the dialog
 static char dialog_open;    // a dialog waits for its OK
 static osd_status_closed_t dialog_closed;
+static int dialogs;
 
 static int available(void) {
     switch (user_io_core_type()) {
@@ -52,7 +55,8 @@ static void clear(void) {
 static void take_osd(void) {
     if (!shown && !dialog_open) over_menu = user_io_osd_is_visible();
     dialog_open = 0;
-    expires = 0;
+    dialog_closed = 0;
+    abandoned = 0;
     if (!over_menu) OsdEnable(0);
 }
 
@@ -63,18 +67,30 @@ static void open_window(const char *title) {
     clear();
 }
 
-void osd_status_progress(const char *name, uint64_t done, uint64_t total) {
-    static char current[64];
+void osd_status_shorten(char output[OSD_STATUS_WIDTH + 1], const char *path) {
+    size_t length = strlen(path);
+    if (length <= WIDTH) strcpy(output, path);
+    else snprintf(output, WIDTH + 1, "%.10s...%s", path, path + length - (WIDTH - 13));
+}
+
+void osd_status_progress(const char *path, uint64_t done, uint64_t total) {
+    static char current[256];
     static int last;
     char text[40];
     if (!available()) return;
 
-    if (!shown || expires || strncmp(current, name, sizeof(current) - 1)) {
+    if (!shown || strncmp(current, path, sizeof(current) - 1)) {
         open_window("Upload");
-        strncpy(current, name, sizeof(current) - 1);
         last = -1;
         line(1, "Receiving");
-        line(2, name);
+        // The folder, cutting the path at its last slash for a moment
+        strncpy(current, path, sizeof(current) - 1);
+        char *slash = strrchr(current, '/');
+        line(2, slash + 1);
+        *slash = 0;
+        osd_status_shorten(text, current[0] ? current : "/");
+        line(3, text);
+        *slash = '/';
     }
     int step = total == OSD_STATUS_UNKNOWN ? done >> 14 : total ? done * 50 / total : 50;
     if (step == last) return;
@@ -86,10 +102,10 @@ void osd_status_progress(const char *name, uint64_t done, uint64_t total) {
         text[0] = '[';
         for (int i = 0; i < CELLS; i++) text[i + 1] = i < cells ? '\x7f' : '\x19';
         strcpy(text + CELLS + 1, "]");
-        line(4, text);
+        line(5, text);
         snprintf(text, sizeof(text), "%d%% of %lu KB", step * 2, (unsigned long) ((total + 1023) >> 10));
     }
-    line(5, text);
+    line(6, text);
 }
 
 void osd_status_message(const char *title, const char *first, const char *second) {
@@ -99,15 +115,29 @@ void osd_status_message(const char *title, const char *first, const char *second
     line(4, second);
 }
 
-void osd_status_result(const char *title, const char *text) {
+void osd_status_result(const char *title, const char *first, const char *second) {
+    // The menu draws it later
+    static char text[80];
     if (!available()) return;
-    osd_status_message(title, text, "");
-    expires = GetTimer(RESULT_MS);
+    take_osd();
+    shown = 0;
+    snprintf(text, sizeof(text), "\n\n %.28s\n\n %.28s", first, second);
+    InfoMessage(text);
+    if (over_menu) {
+        // The same dialog, but the menu comes back after it
+        OsdEnable(DISABLE_KEYBOARD);
+        DialogBox(text, MENU_DIALOG_TIMER, 0);
+    }
+    OsdSetTitle((char *) title, 0);
 }
 
 static char close_dialog(uint8_t option) {
-    dialog_open = 0;
-    if (dialog_closed) dialog_closed();
+    osd_status_closed_t closed = dialog_closed;
+    int current = dialogs;
+    dialog_closed = 0;
+    // Yes and OK are the first option. What it shows takes the place of this dialog
+    if (closed) closed(option == 0);
+    if (dialogs == current) dialog_open = 0;
     return 0;
 }
 
@@ -135,7 +165,7 @@ static int wrap(char *output, const char *text) {
     return 1;
 }
 
-int osd_status_dialog(const char *title, const char *text, osd_status_closed_t closed) {
+static int ask(const char *title, const char *text, osd_status_closed_t closed, char options) {
     // The menu draws it later
     static char message[DIALOG_LINES * (WIDTH + 2) + 1];
     char wrapped[sizeof(message)];
@@ -143,28 +173,46 @@ int osd_status_dialog(const char *title, const char *text, osd_status_closed_t c
     take_osd();
     shown = 0;
     dialog_open = 1;
+    dialogs++;
     dialog_closed = closed;
     strcpy(message, wrapped);
-    DialogBox(message, MENU_DIALOG_OK, close_dialog);
+    DialogBox(message, options, close_dialog);
     OsdSetTitle((char *) title, 0);
     OsdEnable(DISABLE_KEYBOARD);
     return 1;
 }
 
-int osd_status_expired(void) {
-    return expires && CheckTimer(expires);
+int osd_status_dialog(const char *title, const char *text, osd_status_closed_t closed) {
+    return ask(title, text, closed, MENU_DIALOG_OK);
+}
+
+int osd_status_confirm(const char *title, const char *text, osd_status_closed_t closed) {
+    return ask(title, text, closed, MENU_DIALOG_YESNO);
+}
+
+int osd_status_abandoned(void) {
+    return abandoned;
 }
 
 void osd_status_restore(void) {
     osd_status_forget();
     // A dialog that ends at once, the menu draws its page again after it
     if (over_menu) DialogBox("", 0, 0);
-    // Unless the menu was opened in the meantime
-    else if (!user_io_osd_is_visible()) CloseMenu();
+    else CloseMenu();
+}
+
+void osd_status_card_changed(void) {
+    maxDirEntries = 0;
+}
+
+void osd_status_close_dialog(void) {
+    dialog_closed = 0;
+    abandoned = dialog_open;
 }
 
 void osd_status_forget(void) {
     dialog_open = 0;
+    dialog_closed = 0;
     shown = 0;
-    expires = 0;
+    abandoned = 0;
 }

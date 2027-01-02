@@ -39,3 +39,13 @@ int mounted_file(const char *path) {
     }
     return 0;
 }
+
+int mounted_size(unsigned long long size) {
+    unsigned char core = user_io_core_type();
+    // Their files are not known here, or are not only in sd_image
+    if (core != CORE_TYPE_8BIT || user_io_is_cue_mounted()) return 1;
+    for (int i = 0; i < SD_IMAGES; i++) {
+        if (sd_image[i].valid && f_size(&sd_image[i].file) == size) return 1;
+    }
+    return 0;
+}
