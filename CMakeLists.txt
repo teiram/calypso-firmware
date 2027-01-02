@@ -24,6 +24,9 @@ add_compile_definitions(PICO_FLASH_SIZE_BYTES=16777216)
 # No core can read or write the SD card directly, only the disk images
 add_compile_definitions(SD_NO_RAW_ACCESS)
 
+# f_unlink, f_rename, f_stat and f_chmod, for the uploads through the serial port
+add_compile_definitions(FATFS_FULL_API)
+
 # Print the CPU time of the MIDI synth every 5 seconds: cmake -DMIDI_STATS=ON
 option(MIDI_STATS "Print the MIDI synth timing" OFF)
 if (MIDI_STATS)

@@ -26,6 +26,7 @@ target_link_libraries(${PROGRAM_NAME} PRIVATE
     tape
     midi
     mist
+    serial
     core
     tinyusb_host
     tinyusb_board
@@ -62,3 +63,4 @@ add_subdirectory(core)
 add_subdirectory(mist)
 add_subdirectory(midi)
 add_subdirectory(tape)
+add_subdirectory(serial)

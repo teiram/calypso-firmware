@@ -66,6 +66,9 @@ add_library(mist STATIC
 	ace_processor.c
 	tap_processor.cxx
 	midi_processor.cxx
+	mounted.c
+	launcher.c
+	osd_status.c
 	FirmwareUpdate.cxx
 	MistHIDUSBController.cxx
 	MistUSBKeyboardHandler.cxx

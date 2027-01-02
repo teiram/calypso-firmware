@@ -5,6 +5,8 @@
 
 class Configuration {
 public:
+    static constexpr uint8_t GPIO_SERIAL_RX = 1;
+
     static constexpr uint8_t GPIO_SPI_SCK  = 2;
     static constexpr uint8_t GPIO_SPI_MOSI = 3;
     static constexpr uint8_t GPIO_SPI_MISO = 4;

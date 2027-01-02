@@ -19,6 +19,7 @@
 #include "midi/MIDIService.h"
 #include "midi/MidiPlayerService.h"
 #include "Util.h"
+#include "serial/SerialService.h"
 #include "tape/TapeService.h"
 #include "tape/TzxTapeParser.h"
 #include "tape/TapTapeParser.h"
@@ -79,6 +80,10 @@ PulseRenderer pulseRenderer(transitionBuffer,
     Configuration::GPIO_TAPE_OUTPUT,
     false, false);
 TapeService tapeService(pulseRenderer, Configuration::GPIO_TAPE_MOTOR);
+
+SerialPort serialPort(uart0, Configuration::GPIO_SERIAL_RX);
+SerialService serialService(serialPort, usbService, tapeService, midiPlayerService);
+
 TzxTapeParser tzxTapeParser;
 TapTapeParser tapTapeParser;
 C64TapParser c64TapParser;
@@ -111,6 +116,7 @@ int main() {
     Service::registerService(&mistService);
     Service::registerService(&tapeService);
     Service::registerService(&midiPlayerService);
+    Service::registerService(&serialService);
     spi.init();
     
     //Multicore initialization only works from cold reset

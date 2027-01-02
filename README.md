@@ -89,3 +89,83 @@ For testing the update flow without touching the flash, build with
 `-DUPDATE_DRY_RUN=ON`: the update file is validated and staged, the final
 programming step is skipped and a message is logged on the UART console.
 
+
+# Serial port
+
+Files can be copied to the SD card through the serial port, and a core started as soon as it
+is there, without taking the card out. Since version 0.35.
+
+## Connection
+
+Any USB-TTL adapter with **3.3 V** levels. Many have a jumper to choose between 3.3 V and
+5 V: 5 V can damage the RP2040.
+
+| Adapter | RP2040 | J5 (SWD/UART) | J2 (AUX) |
+|---------|--------|---------------|----------|
+| RX      | GP0    | pin 1         | pin 15   |
+| TX      | GP1    | pin 2         | pin 17   |
+| GND     | GND    | pin 3         | pin 13   |
+
+Leave the supply pin of the adapter unconnected, the board has its own. A Raspberry Pi Debug
+Probe, or a Pico with its firmware, works too. Use version 2.2.2 or later of that firmware:
+the older ones damage the data above 460800 baud.
+
+## Sending files
+
+`tools/calypso-send.py` needs Python 3 and pyserial (`pip install pyserial`):
+
+```
+    calypso-send.py -p /dev/ttyUSB0 --run core.rbf
+    calypso-send.py -p COM5 -d /games a.dsk b.dsk
+```
+
+| Option        | Meaning |
+|---------------|---------|
+| `-p`, `--port`  | Serial port |
+| `-d`, `--dir`   | Folder of the card, the root by default. It is created if it does not exist |
+| `-r`, `--run`   | Start the core that was sent: the ARC file if there is one, or the RBF |
+| `-s`, `--speed` | Use this speed. Without it, the script looks for the fastest one that works, up to 2000000 |
+
+It compares the files of the card with the original ones. A core takes about 12 seconds at
+2000000 baud, and a little more than one minute at 115200.
+
+Any program with YMODEM can send files too, at 115200 baud, 8N1 and without flow control.
+In minicom or Tera Term, write `rx` or `rx /folder`, press Enter and send the files with
+YMODEM. With `sb`, of lrzsz:
+
+```
+    stty -F /dev/ttyUSB0 115200 raw -echo
+    printf 'rx /folder\r' > /dev/ttyUSB0
+    sb -k core.rbf < /dev/ttyUSB0 > /dev/ttyUSB0
+```
+
+## What happens during an upload
+
+- The core cannot use the SD card until the upload ends. The tape and MIDI players stop.
+- The screen shows the progress, in the cores with a menu. The errors stay until they are
+  closed.
+- A file is replaced only when the new one is complete. An interrupted upload leaves the old
+  one as it was.
+- A file that the core has mounted as a disk cannot be replaced. With a floppy inserted in
+  the Atari ST core, no file can.
+- The folder of an RBF or ARC file gets the system attribute, needed to see it in the list of
+  cores.
+
+## Commands
+
+One per line, in lowercase. The paths count from the root of the card.
+
+| Command         | Action | Answer |
+|-----------------|--------|--------|
+| `rx [folder]`   | Receive files with YMODEM. Waits 60 seconds for them | `ready to receive`, and at the end `RX OK files=<n>` or `RX ERROR files=<n> <file>: <reason>` |
+| `run <file>`    | Start an RBF or ARC file | `RUN OK <file>` or `RUN ERROR <file>: <reason>` |
+| `crc <file>`    | CRC32 and size of a file | `CRC OK <crc> <size>` or `CRC ERROR <reason>` |
+| `reset`         | Restart the board | `RESET OK` |
+| `reset core`    | Reset the machine, with the same core and disks | `RESET OK` or `RESET ERROR <reason>` |
+| `version`       | Version of the firmware | `VERSION CLP-<version>` |
+| `dialog <text>` | Show a text, up to 5 lines of 28 characters. `\n` starts a new line | `DIALOG OK` or `DIALOG ERROR <reason>`, and `DIALOG CLOSED` when the user closes it |
+| `baud <rate>`   | Change the speed, from 9600 to 3000000. It goes back to 115200 after 10 seconds without commands | `BAUD OK <rate>`, still at the old speed, or `BAUD ERROR` |
+| `echo <text>`   | Answer the same text, to test a speed | `<text>` |
+
+The port has the log of the firmware too, so a script has to look for these answers among
+other lines. `DIALOG CLOSED` does not come if something else takes the screen before.
