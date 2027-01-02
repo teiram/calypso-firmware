@@ -244,7 +244,7 @@ bool SPISDCard::initTry() {
 bool SPISDCard::writeSector(uint32_t lba, const uint8_t *data) {
     uint8_t request[] = {0xff, 0x58, 0x00, 0x00, 0x00, 0x00, 0xff};
     uint8_t writegap[] = {0xff, 0xfe};
-    uint8_t crc[] = {0xff, 0xff, 0xff};
+    uint8_t crc[] = {0xff, 0xff};
     uint8_t buffer[1];
 
     if (!m_isSDHC) lba <<= 9;
@@ -264,6 +264,11 @@ bool SPISDCard::writeSector(uint32_t lba, const uint8_t *data) {
     m_spi.send(data, 512);
     m_spi.send(crc, sizeof crc);
 
+    // The card answers xxx00101 when it takes the data, other codes are errors
+    uint8_t response = 0xff;
+    for (int i = 0; i < 8 && response == 0xff; i++) response = m_spi.byte(0xff);
+    bool accepted = (response & 0x1f) == 0x05;
+
     // The card keeps the line low while it is busy, the standard allows 250 ms
     uint32_t start = time_us_32();
     uint8_t status;
@@ -271,7 +276,8 @@ bool SPISDCard::writeSector(uint32_t lba, const uint8_t *data) {
 
     toggleSelect(1);
     if (status != 0xff) printf("SD write of %lu: the card is still busy\n", (unsigned long) lba);
-    return status == 0xff;
+    if (!accepted) printf("SD write of %lu rejected, response %02X\n", (unsigned long) lba, response);
+    return accepted && status == 0xff;
 }
 
 bool SPISDCard::readSectorTry(uint32_t lba, uint8_t *data) {
